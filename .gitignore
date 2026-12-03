@@ -1,1 +1,4 @@
 .venv/
+*.lp
+*.sol
+*log
