@@ -35,18 +35,28 @@ Uso
     # Com p=2 o diâmetro mínimo é 5 e todas as 32 partições empatam; o critério
     # do Guénoche olha só o diâmetro. O desempate é a eficiência (abaixo).
 
+Capacidade por classe (opcional, ex.: R salas por horário)
+    As funções aceitam capacity=R, que limita cada classe a no máximo R
+    vértices. É uma restrição que a coloração pura não expressa (só o caso
+    R = 1 equivale a arestas). A capacidade entra na etapa 1 (oráculo do teto)
+    e na etapa 2 (poda da enumeração), e a etapa 3 segue igual. Se nem o grafo
+    com só os conflitos de maior peso admitir partição viável, é levantada
+    InfeasibleInstance em vez de cair no teto infinito (que ignoraria os
+    conflitos). Pares que nunca podem ficar na mesma classe (autores, tópicos,
+    keynotes) podem ser passados em hard=[(i, j), ...]; eles entram em todo
+    grafo-teto, inclusive no teto infinito.
+
 Eficiência (desempate entre as partições de diâmetro mínimo)
-    Cada passageiro pede um conjunto de serviços. Ele é atendido em tantos
-    pedidos quantos horários distintos aparecem entre os seus serviços (dois
-    serviços no mesmo horário não podem ser usados juntos). Com na_i = número de
-    passageiros atendidos em i pedidos e x_i = i / npedidos:
+    Cada visitante pede um conjunto de palestras. Ele é atendido em tantos
+    pedidos quantos horários distintos aparecem entre as suas palestras (duas palestras no mesmo horário não podem ser usados juntos). Com na_i = número de
+    visitantes atendidos em i pedidos e x_i = i / npedidos:
 
-        eficiência = soma_i (x_i * na_i) / npassageiros
+        eficiência = soma_i (x_i * na_i) / nvisitantes
 
-    que equivale à fração média de pedidos atendidos por passageiro. npedidos é
-    o número de serviços que um passageiro pode pedir (por padrão, o maior
-    conjunto de serviços entre os passageiros). Basta passar requests, um
-    conjunto de serviços por passageiro, a guenoche():
+    que equivale à fração média de pedidos atendidos por visitante. npedidos é
+    o número de serviços que um visitante pode pedir (por padrão, o maior
+    conjunto de serviços entre os visitantes). Basta passar requests, um
+    conjunto de serviços por visitante, a guenoche():
 
     r = guenoche(d, p, requests=pedidos)
     r.partitions[0]       # a partição mais eficiente (r.partitions vem ordenada)
@@ -68,6 +78,7 @@ Matrix = Sequence[Sequence[float]]
 
 __all__ = [
     "EnumerationLimitExceeded",
+    "InfeasibleInstance",
     "DsaturResult",
     "GuenocheResult",
     "conflict_weights",
@@ -88,6 +99,10 @@ __all__ = [
 
 class EnumerationLimitExceeded(RuntimeError):
     """A arborescência da etapa 2 passou do limite de nós definido pelo usuário."""
+
+
+class InfeasibleInstance(ValueError):
+    """Não existe partição viável (nem o grafo de conflitos mais esparso é colorível)."""
 
 
 # ---------------------------------------------------------------------------
@@ -111,13 +126,13 @@ def conflict_weights(n: int, resources: Iterable[tuple[Iterable[int], float]]) -
 def symmetrize_lower(D: Matrix, n: Optional[int] = None) -> list[list[float]]:
     """Converte uma matriz triangular inferior em uma matriz simétrica com diagonal 0.
 
-    É o formato produzido por matriz_dissimilaridade (valores só abaixo da
+    É o formato de uma matriz triangular inferior (valores só abaixo da
     diagonal, NaN no resto) e o que guenoche() espera. Só o triângulo
     estritamente inferior é lido; a diagonal e o triângulo superior são
     ignorados. Aceita lista de listas ou array do numpy.
 
-    n, se dado, completa a matriz com serviços sem nenhum conflito (linhas e
-    colunas de zeros) até n vértices, útil quando os últimos serviços não
+    n, se dado, completa a matriz com vértices sem nenhum conflito (linhas e
+    colunas de zeros) até n vértices, útil quando os últimos itens não
     aparecem na planilha.
     """
     m = len(D)
@@ -217,10 +232,19 @@ def efficiency(labels: Sequence[int], requests: Iterable[Iterable[int]],
     return _attended_total(labels, reqs) / (npedidos * len(reqs))
 
 
-def ceiling_graph(d: Matrix, s: float) -> list[list[int]]:
-    """Listas de adjacência do grafo-teto G_s: arestas com 0 < d >= s."""
+def ceiling_graph(d: Matrix, s: float,
+                  hard_adj: Optional[Sequence[set[int]]] = None) -> list[list[int]]:
+    """Listas de adjacência do grafo-teto G_s: arestas com 0 < d >= s.
+
+    hard_adj (opcional) são arestas que entram em G_s qualquer que seja s
+    (conflitos que nunca podem ser tolerados). Sem ele, s = inf gera o grafo
+    sem arestas.
+    """
     n = len(d)
-    return [[j for j in range(n) if j != i and d[i][j] > 0 and d[i][j] >= s] for i in range(n)]
+    return [[j for j in range(n)
+             if j != i and ((d[i][j] > 0 and d[i][j] >= s)
+                            or (hard_adj is not None and j in hard_adj[i]))]
+            for i in range(n)]
 
 
 # ---------------------------------------------------------------------------
@@ -236,7 +260,8 @@ class DsaturResult:
 
 
 def dsatur(adj: Sequence[Sequence[int]], *, modified: bool = True,
-           max_colors: Optional[int] = None) -> Optional[DsaturResult]:
+           max_colors: Optional[int] = None,
+           capacity: Optional[int] = None) -> Optional[DsaturResult]:
     """Coloração sequencial Dsatur.
 
     Escolha do nó: maior saturação (nº de cores distintas entre os vizinhos);
@@ -250,7 +275,9 @@ def dsatur(adj: Sequence[Sequence[int]], *, modified: bool = True,
         ela; empate: a menor cor. Uma cor nova só é criada se nenhuma existente
         for possível.
 
-    Se max_colors for dado e a coloração precisar de mais cores, devolve None.
+    capacity limita o tamanho de cada classe (cor): uma cor já cheia não recebe
+    mais nós. Se max_colors for dado e nenhuma coloração viável for encontrada,
+    devolve None.
     """
     n = len(adj)
     color = [-1] * n
@@ -259,15 +286,17 @@ def dsatur(adj: Sequence[Sequence[int]], *, modified: bool = True,
     uncolored = set(range(n))
     order: list[int] = []
     n_colors = 0
+    size: list[int] = [0] * n             # tamanho de cada classe
 
     while uncolored:
         v = max(uncolored, key=lambda u: (len(sat[u]), udeg[u], -u))
-        feasible = [c for c in range(n_colors) if c not in sat[v]]
+        feasible = [c for c in range(n_colors)
+                    if c not in sat[v] and (capacity is None or size[c] < capacity)]
         if not feasible:
+            if max_colors is not None and n_colors >= max_colors:
+                return None
             c = n_colors
             n_colors += 1
-            if max_colors is not None and n_colors > max_colors:
-                return None
         elif modified and len(feasible) > 1:
             def impact(col: int, v: int = v) -> int:
                 return sum(1 for w in adj[v] if color[w] < 0 and col not in sat[w])
@@ -275,6 +304,7 @@ def dsatur(adj: Sequence[Sequence[int]], *, modified: bool = True,
         else:
             c = feasible[0]
         color[v] = c
+        size[c] += 1
         uncolored.discard(v)
         order.append(v)
         for w in adj[v]:
@@ -293,7 +323,8 @@ def dsatur(adj: Sequence[Sequence[int]], *, modified: bool = True,
 # ---------------------------------------------------------------------------
 
 def find_ceiling(d: Matrix, p: int, *, search: str = "values", modified: bool = True,
-                 tol: float = 2):
+                 tol: float = 2, capacity: Optional[int] = None,
+                 hard_adj: Optional[Sequence[set[int]]] = None):
     """Procura um teto s tal que G_s seja p-colorável (segundo o Dsatur).
 
     search="values": bisseção sobre os valores distintos de aresta, que acha o
@@ -304,8 +335,13 @@ def find_ceiling(d: Matrix, p: int, *, search: str = "values", modified: bool = 
         o que pressupõe pesos inteiros). Se G_dMax não for p-colorável, o teto
         passa a ser infinito (G_s sem arestas).
 
-    s = inf significa "G_s sem arestas": qualquer partição em p classes serve.
-    Devolve (s, adj de G_s, resultado do Dsatur, nº de execuções do Dsatur).
+    capacity (opcional) exige que cada cor tenha no máximo capacity vértices.
+    hard_adj (opcional) mantém arestas obrigatórias em todo G_s.
+
+    s = inf significa "G_s sem arestas" (ou só com as arestas obrigatórias).
+    Devolve (s, adj de G_s, resultado do Dsatur, nº de execuções do Dsatur); o
+    resultado do Dsatur pode ser None se ele não achar coloração, caso em que a
+    enumeração ainda pode ser feita a partir de outra ordem.
     """
     n = len(d)
     values = sorted({d[i][j] for i in range(n) for j in range(i + 1, n) if d[i][j] > 0})
@@ -313,8 +349,9 @@ def find_ceiling(d: Matrix, p: int, *, search: str = "values", modified: bool = 
 
     def attempt(s: float):
         if s not in cache:
-            adj = ceiling_graph(d, s)
-            cache[s] = (adj, dsatur(adj, modified=modified, max_colors=p))
+            adj = ceiling_graph(d, s, hard_adj)
+            cache[s] = (adj, dsatur(adj, modified=modified, max_colors=p,
+                                    capacity=capacity))
         return cache[s]
 
     if search == "values":
@@ -346,7 +383,6 @@ def find_ceiling(d: Matrix, p: int, *, search: str = "values", modified: bool = 
         raise ValueError("search deve ser 'values' ou 'book'")
 
     adj, res = attempt(s)
-    assert res is not None
     return s, adj, res, len(cache)
 
 
@@ -355,7 +391,7 @@ def find_ceiling(d: Matrix, p: int, *, search: str = "values", modified: bool = 
 # ---------------------------------------------------------------------------
 
 def enumerate_colorings(adj: Sequence[Sequence[int]], order: Sequence[int], nb_q: int, p: int,
-                        max_nodes: Optional[int] = None):
+                        max_nodes: Optional[int] = None, capacity: Optional[int] = None):
     """Enumera todas as colorações de G_s com cores 0..p-1 (arborescência em largura).
 
     A arborescência começa com a cadeia dos nb_q nós da clique, com cores
@@ -364,6 +400,8 @@ def enumerate_colorings(adj: Sequence[Sequence[int]], order: Sequence[int], nb_q
     vizinhos são achados subindo pela cadeia de predecessores P) e cria uma
     folha por cor possível. Ao colorir o último nó (Der), a coloração está
     completa.
+
+    capacity (opcional) descarta as cores cuja classe já tem capacity vértices.
 
     Como no livro, não há quebra de simetria entre as cores que a clique não
     fixa; portanto a mesma partição pode ser produzida mais de uma vez. Devolve
@@ -392,13 +430,17 @@ def enumerate_colorings(adj: Sequence[Sequence[int]], order: Sequence[int], nb_q
     while i1 < len(V):
         v = suc[V[i1]]
         forbidden = [False] * p
+        counts = [0] * p                   # tamanho de cada classe na cadeia
         k = i1
         while k != -1:
+            counts[C[k]] += 1
             if V[k] in neigh[v]:
                 forbidden[C[k]] = True
             k = P[k]
         for c in range(p):
             if forbidden[c]:
+                continue
+            if capacity is not None and counts[c] >= capacity:
                 continue
             if v != der:
                 V.append(v)
@@ -463,6 +505,34 @@ def minimize_diameter(d: Matrix, partitions: Sequence[tuple[int, ...]], s: float
 # Algoritmo completo
 # ---------------------------------------------------------------------------
 
+def _retry_with_higher_ceiling(d: Matrix, p: int, s: float, runs: int,
+                               modified: bool, max_nodes: Optional[int],
+                               capacity: Optional[int],
+                               hard_adj: Optional[Sequence[set[int]]] = None):
+    """Sobe o teto quando a enumeração em G_s não achou partição viável.
+
+    O Dsatur é heurístico: ele pode declarar p-colorível um G_s que, na
+    verdade, não admite coloração com capacity. Nesse caso, relaxar o teto
+    (menos arestas) só aumenta o conjunto de partições viáveis. Tenta os
+    valores de aresta acima de s, em ordem crescente, e devolve
+    (partições, colorações geradas, novo s, execuções do Dsatur).
+    """
+    n = len(d)
+    values = sorted({d[i][j] for i in range(n) for j in range(i + 1, n) if d[i][j] > 0})
+    for cand in (v for v in values if v > s):
+        adj = ceiling_graph(d, cand, hard_adj)
+        ds = dsatur(adj, modified=modified, max_colors=p, capacity=capacity)
+        runs += 1
+        order, nb_q = (ds.order, ds.nb_q) if ds is not None else (list(range(n)), 1)
+        parts, raw = enumerate_colorings(adj, order, nb_q, p, max_nodes,
+                                         capacity=capacity)
+        if parts:
+            return parts, raw, cand, runs
+    raise InfeasibleInstance(
+        f"nenhuma partição viável em {p} classes de capacidade {capacity} "
+        "(o Dsatur não achou coloração em nenhum teto)")
+
+
 @dataclass
 class GuenocheResult:
     diameter: float
@@ -504,6 +574,8 @@ class GuenocheResult:
 
 def guenoche(d: Matrix, p: int, *, ceiling_search: str = "values", modified_dsatur: bool = True,
              tol: float = 2, max_nodes: Optional[int] = None,
+             capacity: Optional[int] = None,
+             hard: Optional[Iterable[tuple[int, int]]] = None,
              requests: Optional[Iterable[Iterable[int]]] = None,
              npedidos: Optional[int] = None) -> GuenocheResult:
     """Executa as três etapas e devolve todas as partições de diâmetro mínimo.
@@ -512,6 +584,14 @@ def guenoche(d: Matrix, p: int, *, ceiling_search: str = "values", modified_dsat
     distintas); ao passar dele, levanta EnumerationLimitExceeded. Como uma
     partição de n vértices tem no máximo n classes, p é limitado a n.
 
+    capacity (opcional) limita cada classe a no máximo capacity vértices (ex.:
+    R salas por horário). Se não existir partição viável, levanta
+    InfeasibleInstance.
+
+    hard (opcional): pares (i, j) que nunca podem ficar na mesma classe. São
+    mantidos em todo G_s, inclusive quando o teto é infinito, de modo que as
+    partições devolvidas sempre os separam (ou InfeasibleInstance é levantada).
+
     requests (opcional): um conjunto de serviços por passageiro. Com ele, as
     partições ótimas são ordenadas da mais para a menos eficiente (ver
     efficiency); npedidos é o número de serviços que um passageiro pode pedir
@@ -519,17 +599,38 @@ def guenoche(d: Matrix, p: int, *, ceiling_search: str = "values", modified_dsat
     """
     validate_instance(d, p)
     n = len(d)
+    if capacity is not None:
+        if int(capacity) != capacity or capacity < 1:
+            raise ValueError("capacity deve ser um inteiro >= 1")
+        capacity = int(capacity)
+    hard_adj = None
+    if hard is not None:
+        hard_adj = [set() for _ in range(n)]
+        for i, j in hard:
+            if i == j:
+                raise ValueError("aresta hard de um vértice consigo mesmo")
+            hard_adj[i].add(j)
+            hard_adj[j].add(i)
     reqs = None
     if requests is not None:
         reqs, npedidos = _prepare_requests(requests, n, npedidos)
     if n == 0:
         return GuenocheResult(0, [()], math.inf, 0, 0, 0, 1, 1, 0, 0.0, 0.0, 0.0)
     p = min(int(p), n)
+    if capacity is not None and p * capacity < n:
+        raise InfeasibleInstance(
+            f"{n} vértices não cabem em {p} classes de capacidade {capacity}")
 
     t0 = time.perf_counter()
-    s, adj, ds, runs = find_ceiling(d, p, search=ceiling_search, modified=modified_dsatur, tol=tol)
+    s, adj, ds, runs = find_ceiling(d, p, search=ceiling_search, modified=modified_dsatur,
+                                    tol=tol, capacity=capacity, hard_adj=hard_adj)
     t1 = time.perf_counter()
-    partitions, raw = enumerate_colorings(adj, ds.order, ds.nb_q, p, max_nodes)
+    order, nb_q = (ds.order, ds.nb_q) if ds is not None else (list(range(n)), 1)
+    partitions, raw = enumerate_colorings(adj, order, nb_q, p, max_nodes,
+                                          capacity=capacity)
+    if not partitions:
+        partitions, raw, s, runs = _retry_with_higher_ceiling(
+            d, p, s, runs, modified_dsatur, max_nodes, capacity, hard_adj)
     t2 = time.perf_counter()
     diam, best, rounds = minimize_diameter(d, partitions, s)
     t3 = time.perf_counter()
@@ -550,19 +651,3 @@ def guenoche(d: Matrix, p: int, *, ceiling_search: str = "values", modified_dsat
         efficiencies=efficiencies, best_profile=best_profile, t_efficiency=t4 - t3,
     )
 
-
-if __name__ == "__main__":
-    # Exemplo mínimo da modelagem: 6 serviços e 4 recursos (índices 0..5 = s1..s6)
-    # recursos = [
-    #     ({0, 1, 2}, 2),   # P1, plataforma
-    #     ({2, 3}, 3),      # C1, composição
-    #     ({3, 4}, 3),      # T1, tripulação
-    #     ({4, 5, 0}, 5),   # V1, via única
-    # ]
-    # d = conflict_weights(6, recursos)
-    # for p in (3, 2):
-    #     r = guenoche(d, p)
-    #     print(f"p={p}: diâmetro mínimo = {r.diameter}, {len(r.partitions)} partição(ões) ótima(s)")
-    #     print(f"   exemplo: {r.classes(0)}   teto s = {r.ceiling}, NbQ = {r.nb_q}, "
-    #           f"colorações geradas = {r.n_colorings}")
-    print()
