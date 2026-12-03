@@ -34,7 +34,10 @@ import sys
 
 from openpyxl import load_workbook
 
-from guenoche import InfeasibleInstance, guenoche
+try:                                   # importado como pacote (raiz do repositório)
+    from .guenoche import InfeasibleInstance, guenoche
+except ImportError:                    # executado como script (pasta guenoche/)
+    from guenoche import InfeasibleInstance, guenoche
 
 
 # ---------------------------------------------------------------------------
