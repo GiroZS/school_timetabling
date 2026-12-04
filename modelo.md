@@ -1,22 +1,29 @@
-# Modelagem do escalonamento de palestras como partição de grafos em p classes
+# Escalonamento de palestras como partição de grafos em `p` classes
 
 Projeto de Teoria da Computação: escalonamento de palestras de um congresso em
 `p` horários com `R` salas simultâneas por horário. O problema é modelado como
 a partição de um grafo valorado em `p` classes (coloração de grafos) e
 resolvido pelo **algoritmo de Guénoche**. A **programação inteira (PI)**, com o
-solver **Gurobi**, é o baseline exato planejado para comparar com o Guénoche.
+solver **Gurobi**, é o baseline exato usado para comparar com o Guénoche.
+
+Este documento reúne o enunciado, a modelagem, o algoritmo, as formulações de
+PI, as instâncias e as métricas. Os comandos de execução estão no `README.md`.
 
 > Estado do repositório: o Guénoche está implementado em `guenoche/guenoche.py`
-> (núcleo) e `guenoche/executar_guenoche.py` (planilhas e CLI). As formulações
-> de PI deste documento ainda **não** estão implementadas.
+> (núcleo) e `guenoche/executar_guenoche.py` (planilhas e CLI). O baseline de PI
+> é gerado por `guenoche/gerar_lp.py` (fases 1 e 2) e resolvido externamente com
+> o `gurobi_cl`; não há integração via `gurobipy`.
 
 ---
 
-## 1. Ideia central
+## 1. Contexto e ideia central
 
-Alocar palestras a horários sem repetir autor nem tópico é uma **coloração de
-grafos**: palestras são vértices, os conflitos são arestas e os horários são as
-cores. A analogia com school timetabling é direta:
+Um congresso tem `n` palestras e quer distribuí-las em `p` horários, com `R`
+salas simultâneas por horário. Cada palestra tem um autor, um tópico e pode ser
+uma **keynote**. Os visitantes pedem as palestras que querem assistir.
+
+O problema é uma **coloração de grafos**: palestras são vértices, horários são
+cores e os conflitos são arestas. A analogia com school timetabling é direta:
 
 | School timetabling | Congresso |
 |---|---|
@@ -35,13 +42,20 @@ grafo seria de intervalos e o problema seria polinomial. Com horários abstratos
 e salas como capacidade, o problema permanece NP-difícil, o que mantém a
 motivação teórica.
 
-### Dificuldade
+### 1.1 O problema a resolver
+
+Dado `p`, encontrar as partições viáveis em até `p` horários de **diâmetro
+mínimo** e, entre elas, a de **maior eficiência**. Com capacidade e keynotes, o
+menor `p` viável não é simplesmente o número cromático: a capacidade e a
+exclusividade das keynotes também restringem a escala.
+
+### 1.2 Dificuldade
 
 Decidir se existe uma partição de diâmetro 0 com `p` horários é NP-completo
-(ver Seção 5 de `problema.md`): sem a capacidade `R` e sem as marcações de
-autor/tópico/keynote, é exatamente o problema de `p`-coloração de grafos. A
-capacidade acrescenta uma estrutura de empacotamento (bin packing) e as
-restrições de keynote/autor/tópico são restrições adicionais de coloração.
+(ver Seção 3): sem a capacidade `R` e sem as marcações de autor/tópico/keynote,
+é exatamente o problema de `p`-coloração de grafos. A capacidade acrescenta uma
+estrutura de empacotamento (bin packing) e as restrições de
+keynote/autor/tópico são restrições adicionais de coloração.
 
 ---
 
@@ -65,7 +79,7 @@ restrições de keynote/autor/tópico são restrições adicionais de coloraçã
 
 Duas planilhas Excel (a linha 1 é cabeçalho).
 
-**Palestras** (`palestras.xlsx`):
+**Palestras** (por exemplo, `guenoche/instancias/instancia1_palestras.xlsx`):
 
 | Coluna | Conteúdo |
 |---|---|
@@ -74,14 +88,13 @@ Duas planilhas Excel (a linha 1 é cabeçalho).
 | 3 | `Autor` (inteiro) |
 | 4 | `Keynote` (`1` = sim, `0` = não) |
 
-**Visitantes** (`instance.xlsx`):
+**Visitantes** (por exemplo, `guenoche/instancias/instancia1_visitantes.xlsx`):
 
 | Coluna | Conteúdo |
 |---|---|
 | 1 | Identificador do visitante (linha vazia é ignorada) |
-| 2 | Prioridade |
-| 3 | Não usada pelo algoritmo |
-| 4 | Palestras pedidas, separadas por vírgula (ex.: `1,5,9,12`) |
+| 2 | Prioridade (quanto maior, mais importante) |
+| 3 | Palestras pedidas, separadas por vírgula (ex.: `1,5,9,12`) |
 
 ### 2.3 Restrições duras
 
@@ -144,16 +157,39 @@ Propriedades:
 
 ---
 
-## 3. Grafo-teto e o papel da capacidade
+## 3. Complexidade
 
-### 3.1 Grafo-teto G_s
+Decidir se existe escala viável de diâmetro 0 com `p` horários é NP-completo.
+
+**Prova (redução da `p`-coloração):** dado um grafo `G = (V, E)`, crie uma
+palestra para cada vértice, dê a todas autores e tópicos distintos e marque
+todas como não-keynote. Para cada aresta `{u, v} ∈ E`, crie um visitante de
+prioridade 1 que pede exatamente as palestras `u` e `v`. Escolha `R ≥ n` e
+`npedidos = 2`. Então `d_uv > 0` se e somente se `{u, v} ∈ E`, e:
+
+- se `G` é `p`-colorível, as cores dão uma escala com diâmetro 0;
+- se existe escala com diâmetro 0, cada aresta tem extremidades em horários
+  diferentes, ou seja, os horários são uma `p`-coloração de `G`.
+
+Logo, diâmetro 0 com `p` horários existe se e somente se `G` é `p`-colorível.
+Como `p`-coloração é NP-completo para `p ≥ 3`, o problema é NP-difícil; e
+verificar uma escala é polinomial, logo está em NP.
+
+A capacidade `R` acrescenta uma estrutura de empacotamento e as restrições de
+autor/tópico/keynote são restrições adicionais de coloração.
+
+---
+
+## 4. Grafo-teto e o papel da capacidade
+
+### 4.1 Grafo-teto G_s
 
 `G_s` mantém as arestas com `d_ij ≥ s` **e** todas as arestas hard. Uma classe
 que é conjunto independente em `G_s` só contém pares com `d_ij < s`; logo, toda
 `p`-coloração de `G_s` (respeitando as hard e a capacidade) é uma partição de
 diâmetro menor que `s`.
 
-### 3.2 Capacidade
+### 4.2 Capacidade
 
 Sem capacidade, qualquer partição em `p` classes é válida. Com capacidade `R`,
 cada classe tem no máximo `R` vértices. Isso não é expressável por arestas,
@@ -167,10 +203,15 @@ sejam separados). Por isso a capacidade é tratada:
 
 ---
 
-## 4. O algoritmo de Guénoche implementado
+## 5. O algoritmo de Guénoche implementado
 
-**Entrada:** grafo valorado `G`, número de horários `p`, capacidade `R` e
-arestas hard.
+Implementação em `guenoche/guenoche.py`, com leitura de planilhas e CLI em
+`guenoche/executar_guenoche.py`.
+
+**Entrada:** grafo valorado `G`, número de horários `p`, capacidade `R`, pares
+hard `hard=[(i, j), ...]` e, opcionalmente, os pedidos dos visitantes
+(`requests`) para o desempate por eficiência.
+
 **Saída:** todas as partições viáveis em até `p` classes com diâmetro mínimo,
 ordenadas por eficiência quando os visitantes são informados.
 
@@ -183,7 +224,7 @@ ordenadas por eficiência quando os visitantes são informados.
 A orquestração é feita por `guenoche(d, p, capacity=R, hard=pares,
 requests=pedidos)`.
 
-### 4.1 Etapa 1: obtenção do teto `s`
+### 5.1 Etapa 1: obtenção do teto `s`
 
 1. Construir `G_s` com as arestas `d_ij ≥ s` e as arestas hard.
 2. Achar `s` por **busca dicotômica**: se o Dsatur colore `G_s` com até `p`
@@ -207,7 +248,7 @@ O teto não afeta o resultado final: a etapa 3 desce até o diâmetro mínimo. E
 afeta apenas o custo da etapa 2 (quanto menor o teto, mais arestas em `G_s` e
 menos colorações para enumerar).
 
-### 4.2 Etapa 2: enumeração das `p`-colorações de `G_s`
+### 5.2 Etapa 2: enumeração das `p`-colorações de `G_s`
 
 1. **Clique inicial:** os primeiros nós coloridos pelo Dsatur, cada um com uma
    cor nova, formam uma clique de tamanho `NbQ`. Se `NbQ = n`, a única coloração
@@ -228,7 +269,7 @@ menos colorações para enumerar).
 A etapa 2 é exponencial no número de colorações. `max_nodes` limita o tamanho da
 arborescência e levanta `EnumerationLimitExceeded` ao ultrapassar o limite.
 
-### 4.3 Etapa 3: filtro de diâmetro
+### 5.3 Etapa 3: filtro de diâmetro
 
 Todas as partições enumeradas têm diâmetro menor que `s`. Seja `v` o maior
 valor de aresta menor que `s`. Uma partição é **compatível** com as arestas de
@@ -243,7 +284,7 @@ valor `v` quando separa as extremidades de todas elas (diâmetro menor que `v`).
 Aqui as arestas hard já estão separadas por construção, então o diâmetro
 encontrado é sempre um valor soft (ou 0).
 
-### 4.4 Correção, teto infinito e instâncias infactíveis
+### 5.4 Correção, teto infinito e instâncias infactíveis
 
 - **Hard em todo `G_s`:** como as arestas hard são passadas em `hard`, nenhuma
   partição devolvida as viola, mesmo que o teto seja infinito.
@@ -256,7 +297,7 @@ encontrado é sempre um valor soft (ou 0).
   partição viável, ou se `p · R < n`, `guenoche` levanta
   `InfeasibleInstance` em vez de devolver uma partição que viola as hard.
 
-### 4.5 Desempate por eficiência
+### 5.5 Desempate por eficiência
 
 Todas as partições de diâmetro mínimo são mantidas. Se `requests` é informado,
 elas são ordenadas da maior para a menor eficiência; `most_efficient` devolve
@@ -265,14 +306,14 @@ Sem `requests`, a ordem é a canônica (lexicográfica).
 
 ---
 
-## 5. Formulações de programação inteira (Gurobi)
+## 6. Formulações de programação inteira (Gurobi)
 
-A PI é o **baseline exato** planejado: resolve uma partição ótima e serve de
-referência de diâmetro (e de eficiência) para o Guénoche. A implementação
-usará `gurobipy`, que exige licença Gurobi; por isso não está no
-`requirements.txt` atual.
+A PI é o **baseline exato**: resolve uma partição ótima e serve de referência
+de diâmetro (e de eficiência) para o Guénoche. O gerador
+`guenoche/gerar_lp.py` escreve os modelos LP das duas fases; a resolução é feita
+pelo `gurobi_cl`. Não há chamada direta a `gurobipy`.
 
-### 5.1 Notação
+### 6.1 Notação
 
 - `x_{i,t} ∈ {0, 1}`: vale 1 se a palestra `i` usa o horário `t`,
   `t = 1, ..., p`.
@@ -281,7 +322,7 @@ usará `gurobipy`, que exige licença Gurobi; por isso não está no
 - `R`: salas por horário.
 - Arestas hard `E_H`; arestas soft com `d_ij > 0`.
 
-### 5.2 PI-A: mínimo de horários
+### 6.2 PI-A: mínimo de horários
 
 Minimiza o número de horários usados, sujeito a todas as restrições duras:
 
@@ -297,7 +338,7 @@ Minimiza o número de horários usados, sujeito a todas as restrições duras:
 
 O ótimo da PI-A é o menor `p` para o qual existe escala viável.
 
-### 5.3 PI-B: `p` fixo, diâmetro mínimo
+### 6.3 PI-B: `p` fixo, diâmetro mínimo
 
 Espelha o objetivo do Guénoche. Além de atribuição única, capacidade, hard e
 keynote:
@@ -310,7 +351,7 @@ Se dois conflitos caem no mesmo horário, `D` precisa ser pelo menos o peso
 deles. A relaxação linear é fraca por causa do big-M, o que se espera em
 instâncias maiores.
 
-### 5.4 PI-C: versão por teto (espelha a etapa 1)
+### 6.4 PI-C: versão por teto (espelha a etapa 1)
 
 Para um teto `s` fixo, é um problema de **viabilidade**: existe partição em `p`
 horários com diâmetro menor que `s`?
@@ -324,7 +365,7 @@ Bissecionando `s` sobre os valores distintos de `d_ij`, o menor teto viável
 em relação ao Guénoche é que a PI devolve uma partição ótima, enquanto o
 Guénoche enumera todas.
 
-### 5.5 PI-D: desempate por eficiência
+### 6.5 PI-D: desempate por eficiência
 
 Para reproduzir o critério do código (diâmetro mínimo e, depois, eficiência
 máxima), resolva primeiro a PI-B, obtenha `D*`, fixe `D ≤ D*` e então maximize
@@ -336,40 +377,98 @@ máxima), resolva primeiro a PI-B, obtenha `D*`, fixe `D ≤ D*` e então maximi
 O total `Σ_{k,t} y_{k,t}` é exatamente o numerador da eficiência
 (`Σ_k a_k`), então o ótimo é a escala de diâmetro mínimo mais eficiente.
 
-### 5.6 Onde a PI entra no projeto
+### 6.6 Onde a PI entra no projeto
 
 1. **Baseline de qualidade:** PI-B (ou PI-D) monolítica para instâncias
    pequenas e médias.
-2. **Comparação:** mesmo `p`, `R` e instância para Guénoche e PI; comparar
-   diâmetro e eficiência.
+2. **Conferência da solução:** mesmo `p`, `R` e instância para Guénoche e PI;
+   verificar que diâmetro e eficiência coincidem.
 3. **Certificação:** como a PI é exata, ela confirma que o diâmetro devolvido
    pelo Guénoche é ótimo.
+4. **Comparação de tempo:** como a PI devolve uma única partição ótima e o
+   Guénoche enumera todas, o tempo de enumeração pode dominar em instâncias com
+   muitas partições ótimas (ver `instancia4` na Seção 8).
 
 ---
 
-## 6. Fluxos de execução
+## 7. Fluxos de execução
 
 | Método | Fluxo |
 |---|---|
 | **Guénoche (implementado)** | Ler planilhas → montar `G` (hard + soft) → etapa 1 (teto com Dsatur e capacidade) → etapa 2 (enumerar colorações de `G_s`) → etapa 3 (filtrar diâmetro mínimo) → ordenar por eficiência |
-| **PI / Gurobi (planejado)** | Ler planilhas → montar `G` → PI-B (ou PI-D) → partição ótima |
+| **PI / Gurobi (implementado via LP)** | Ler planilhas → montar `G` → `gerar_lp.py` (fase 1: PI-B; fase 2: PI-D) → `gurobi_cl` → uma partição ótima |
+
+Os comandos correspondentes estão no `README.md`.
 
 ---
 
-## 7. Instâncias
+## 8. Instâncias
 
-### 7.1 Dados fornecidos
+### 8.1 Dados fornecidos
 
-- `guenoche/palestras.xlsx`: 12 palestras, 4 tópicos, 12 autores distintos e 2
-  keynotes (palestras 1 e 7).
-- `guenoche/instance.xlsx`: 48 visitantes, cada um pedindo 4 palestras, com
-  prioridades de 1 a 10.
+- `guenoche/instancias/instancia1_palestras.xlsx`: 12 palestras, 4 tópicos, 12
+  autores distintos e 2 keynotes (palestras 1 e 7).
+- `guenoche/instancias/instancia1_visitantes.xlsx`: 48 visitantes, cada um
+  pedindo 4 palestras, com prioridades de 1 a 10.
 
 Como os 12 autores são distintos, a restrição de autor não restringe esta
 instância, mas está implementada. As restrições de tópico e keynote são as que
 determinam a estrutura da solução.
 
-### 7.2 Gerador sintético (sugestões)
+### 8.2 Instâncias de teste
+
+As quatro instâncias ficam em `guenoche/instancias/`, cada uma com planilhas de
+palestras e de visitantes:
+
+| Instância | Apelido | n | p | R | Keynotes | Visitantes | Papel |
+|---|---|---:|---:|---:|---:|---:|---|
+| `instancia1` | original | 12 | 5 | 4 | 2 | 48 | instância fornecida |
+| `instancia2` | `apertada` | 14 | 5 | 4 | 2 | 60 | capacidade no limite |
+| `instancia3` | `diametro0` | 10 | 5 | 3 | 0 | 40 | única partição ótima |
+| `instancia4` | `muitas_particoes` | 12 | 5 | 4 | 0 | 6 | estresse de enumeração |
+
+- **`instancia1` (original)**: 12 palestras, 4 tópicos, 12 autores distintos e 2
+  keynotes (palestras 1 e 7); 48 visitantes pedindo 4 palestras cada.
+- **`instancia2` (`apertada`)**: duas keynotes ocupam um horário cada; as outras
+  12 palestras formam uma grade 3 x 4 com tópico e autor distintos por horário,
+  de modo que cada um dos 3 horários usa exatamente as 4 salas.
+- **`instancia3` (`diametro0`)**: cinco grupos de 2 palestras, sem conflito
+  interno e com todo par entre grupos pedido por um visitante. O grafo de
+  conflitos é o completo 5-partido `K_{2,2,2,2,2}`, logo a única partição de
+  diâmetro 0 é formada pelos grupos.
+- **`instancia4` (`muitas_particoes`)**: 12 palestras com autor e tópico todos
+  distintos e sem keynotes; 6 visitantes pedem pares disjuntos (`1,2`, `3,4`,
+  ..., `11,12`). O grafo soft é um matching, então o diâmetro ótimo é 0 e a
+  eficiência é 1. Como há 426.320 partições ótimas, o Guénoche precisa
+  enumerá-las todas, enquanto a PI devolve uma só: é a instância que separa os
+  métodos por **tempo**, não por qualidade.
+
+`instancia2` e `instancia3` são produzidas pelo gerador determinístico
+`guenoche/gerar_instancias.py` (arquivos `instancia2_*.xlsx` e
+`instancia3_*.xlsx`); `instancia4` está disponível apenas como planilhas.
+
+### 8.3 Resultados
+
+| Instância | n | p | R | Keynotes | Visitantes | Diâm. Guénoche | Diâm. Gurobi | Partições ótimas | Eficiência |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `instancia1` | 12 | 5 | 4 | 2 | 48 | 56 | 56 | 24 | 0,8646 (166/192) |
+| `instancia2` (`apertada`) | 14 | 5 | 4 | 2 | 60 | 49 | 49 | 3 | 0,7375 (177/240) |
+| `instancia3` (`diametro0`) | 10 | 5 | 3 | 0 | 40 | 0 | 0 | 1 | 1,0000 (80/80) |
+| `instancia4` (`muitas_particoes`) | 12 | 5 | 4 | 0 | 6 | 0 | 0 | 426.320 | 1,0000 (12/12) |
+
+Nas instâncias `instancia1` a `instancia3`, o diâmetro ótimo do Guénoche
+coincide com o da fase 1 do Gurobi, e a maior eficiência do Guénoche coincide
+com o objetivo da fase 2 dividido por `npedidos * nvisitantes`. As partições do
+Guénoche passam pela validação de restrições duras, e as soluções do Gurobi
+também foram conferidas (sem violações hard e com o diâmetro esperado).
+
+Na `instancia4` (`muitas_particoes`), o ótimo também é diâmetro 0 e eficiência
+1; a contagem de 426.320 partições ótimas vem da enumeração da construção. Os
+valores dessa linha são **esperados pela construção** (a instância ainda não foi
+resolvida no Gurobi neste repositório). A diferença em relação às outras
+instâncias está no custo de enumeração do Guénoche.
+
+### 8.4 Sugestões de calibração
 
 - **n** pequeno e médio, porque a enumeração do Guénoche cresce com o número de
   colorações; calibrar empiricamente.
@@ -380,11 +479,11 @@ determinam a estrutura da solução.
 - **`R` apertado** (próximo de `n / (p − nº de keynotes)`) para que a
   capacidade seja ativa.
 - **`p` em relação ao mínimo viável:** usar `p` igual ao mínimo para forçar
-  diâmetro positivo e comparar qualidade.
+  diâmetro positivo.
 
 ---
 
-## 8. Exemplo resolvido (instância real)
+## 9. Exemplo resolvido (`instancia1`)
 
 Com `p = 5` e `R = 4`, o Guénoche encontra 24 partições de diâmetro mínimo 56;
 a mais eficiente tem eficiência 0.8646:
@@ -412,21 +511,27 @@ viáveis: mesmo diâmetro (56), mesmas 24 partições e mesma eficiência máxim
 
 ---
 
-## 9. Métricas para avaliação
+## 10. Métricas para avaliação
 
 - **Qualidade:** diâmetro `d(P)`, eficiência e perfil `na_i` (visitantes
   atendidos em 1, 2, ..., `npedidos` palestras); distância ao ótimo da PI.
 - **Tempo:** total e por etapa do Guénoche (teto, enumeração, filtro,
-  eficiência) e tempo da PI.
+  eficiência) e tempo da PI. A comparação é feita apenas por tempo, já que os
+  dois métodos atingem o mesmo ótimo de diâmetro e eficiência; a vantagem da PI
+  aparece quando o número de partições ótimas é grande.
 - **Específicas do Guénoche:** número de colorações geradas, teto `s`, tamanho
   da clique inicial (`NbQ`) e número de partições ótimas.
 - **Específicas da PI:** valor do objetivo, gap e tempo até o ótimo.
 - **Escalabilidade:** desempenho em função de `n`, `m`, densidade, `p` e `R`.
 - **Robustez:** instâncias geradas com várias sementes; média e desvio padrão.
+- **Comparação Guénoche × PI (Gurobi):** mesma instância, mesmo `p` e mesmo
+  `R`; a PI é a referência exata de diâmetro e eficiência, e o tempo é medido no
+  mesmo ambiente. A instância `instancia4` (`muitas_particoes`) evidencia a
+  diferença de tempo sem diferença de qualidade.
 
 ---
 
-## 10. Limitações e extensões
+## 11. Limitações e extensões
 
 - A etapa 2 é exponencial; instâncias grandes exigem `max_nodes` e podem
   estourar o limite.
@@ -436,5 +541,8 @@ viáveis: mesmo diâmetro (56), mesmas 24 partições e mesma eficiência máxim
 - A saída não atribui salas específicas, apenas garante que o horário usa no
   máximo `R` salas; a distribuição por sala pode ser feita depois, se houver
   restrições de sala.
-- A PI com Gurobi ainda não está implementada; quando estiver, será a
-  referência exata para validar o Guénoche.
+- A PI é gerada como arquivo LP e resolvida pelo `gurobi_cl`; não há chamada
+  direta ao Gurobi (`gurobipy`) nem leitura automática da solução dentro do
+  Python. A integração completa fica como extensão.
+- A comparação de tempo depende do ambiente (versão do Gurobi, hardware e
+  licença); os tempos devem ser medidos no mesmo computador.

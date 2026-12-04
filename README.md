@@ -1,19 +1,8 @@
 # Horários de palestras como partição de grafos
 
-Projeto de Teoria da Computação: escalonamento de palestras de um congresso em
-`p` horários com `R` salas simultâneas por horário, modelado como partição de
-um grafo valorado (coloração de grafos) e resolvido pelo **algoritmo de
-Guénoche**.
-
-- **Vértice** = palestra.
-- **Cor** = horário.
-- **Conflito hard** = pares que não podem cair no mesmo horário (mesmo autor,
-  mesmo tópico, keynote com qualquer outra).
-- **Conflito soft** = visitantes que querem ver as duas palestras; o peso é a
-  soma das prioridades desses visitantes.
-- **Objetivo** = minimizar o diâmetro (o pior conflito soft dentro de um
-  horário) e, entre as partições de diâmetro mínimo, maximizar a eficiência
-  (quantas palestras pedidas cada visitante consegue ver).
+Instruções para executar o projeto. A modelagem, o algoritmo, as formulações de
+programação inteira, as instâncias e as métricas estão em
+[`modelo.md`](modelo.md).
 
 ## Requisitos
 
@@ -37,19 +26,19 @@ pip install -r requirements.txt
 
 | Caminho | Descrição |
 |---|---|
-| `guenoche/guenoche.py` | Núcleo do algoritmo de Guénoche: teto, enumeração e filtro de diâmetro, com suporte a capacidade por classe, arestas hard e eficiência. |
-| `guenoche/executar_guenoche.py` | Leitura das planilhas, matriz de conflitos, validação e CLI. |
-| `guenoche/palestras.xlsx` | Planilha de palestras (id, tópico, autor, keynote). |
-| `guenoche/instance.xlsx` | Planilha de visitantes (prioridade e palestras pedidas). |
-| `modelo.md` | Modelagem completa: definições, algoritmo implementado, formulações de PI e métricas. |
-| `problema.md` | Enunciado enxuto do problema: instância, complexidade, algoritmo e métricas. |
-| `requirements.txt` | Dependências para executar o código atual. |
+| `guenoche/guenoche.py` | Núcleo do algoritmo de Guénoche. |
+| `guenoche/executar_guenoche.py` | Leitura das planilhas, validação e CLI. |
+| `guenoche/gerar_instancias.py` | Gerador determinístico das instâncias `instancia2` e `instancia3`. |
+| `guenoche/gerar_lp.py` | Gerador dos modelos LP das duas fases do baseline Gurobi. |
+| `guenoche/instancias/` | Planilhas das quatro instâncias (palestras e visitantes). |
+| `modelo.md` | Enunciado, modelagem, algoritmo, PI, instâncias e métricas. |
+| `requirements.txt` | Dependências para executar o código. |
 
 ## Formato das planilhas
 
 A primeira linha é sempre o cabeçalho.
 
-**`palestras.xlsx`**
+**Palestras**
 
 | Coluna | Conteúdo |
 |---|---|
@@ -58,21 +47,20 @@ A primeira linha é sempre o cabeçalho.
 | 3 | `Autor` (inteiro) |
 | 4 | `Keynote` (`1` = keynote, `0` = não) |
 
-**`instance.xlsx`** (visitantes)
+**Visitantes**
 
 | Coluna | Conteúdo |
 |---|---|
 | 1 | Identificador do visitante (vazio = linha ignorada) |
 | 2 | Prioridade (quanto maior, mais importante) |
-| 3 | Não usada pelo algoritmo |
-| 4 | Palestras pedidas, separadas por vírgula (ex.: `1,5,9,12`) |
+| 3 | Palestras pedidas, separadas por vírgula (ex.: `1,5,9,12`) |
 
 ## Como executar
 
 A partir da raiz do repositório:
 
 ```bash
-python guenoche/executar_guenoche.py guenoche/palestras.xlsx guenoche/instance.xlsx 5 4
+python guenoche/executar_guenoche.py guenoche/instancias/instancia1_palestras.xlsx guenoche/instancias/instancia1_visitantes.xlsx 5 4
 ```
 
 Os dois últimos argumentos são `p` (horários) e `R` (salas por horário). Sem
@@ -103,14 +91,81 @@ Escala 1  [eficiência 0.8646]:
   conseguem ver (1.0 = todos veem tudo).
 - As escalas são listadas da maior para a menor eficiência.
 
-### Observação sobre esta instância
+## Instâncias
 
-Com `p = 5`, as duas keynotes (palestras 1 e 7) ocupam um horário inteiro cada,
-restando 3 horários para as outras 10 palestras. Como os tópicos 2 e 4 têm 3
-palestras não-keynote cada, cada um dos 3 horários recebe uma palestra desses
-tópicos. Isso força um horário com 4 palestras, logo **`R = 4` é o mínimo
-viável**. Com `R = 3` não há solução e o script termina com
-`Instância infactível: ...`.
+As quatro instâncias ficam em `guenoche/instancias/`:
+
+| Instância | Arquivos | n | p | R |
+|---|---|---:|---:|---:|
+| `instancia1` (original) | `instancia1_palestras.xlsx`, `instancia1_visitantes.xlsx` | 12 | 5 | 4 |
+| `instancia2` (`apertada`) | `instancia2_palestras.xlsx`, `instancia2_visitantes.xlsx` | 14 | 5 | 4 |
+| `instancia3` (`diametro0`) | `instancia3_palestras.xlsx`, `instancia3_visitantes.xlsx` | 10 | 5 | 3 |
+| `instancia4` (`muitas_particoes`) | `instancia4_palestras.xlsx`, `instancia4_visitantes.xlsx` | 12 | 5 | 4 |
+
+Para executar o Guénoche em cada uma:
+
+```bash
+python guenoche/executar_guenoche.py guenoche/instancias/instancia1_palestras.xlsx guenoche/instancias/instancia1_visitantes.xlsx 5 4
+python guenoche/executar_guenoche.py guenoche/instancias/instancia2_palestras.xlsx guenoche/instancias/instancia2_visitantes.xlsx 5 4
+python guenoche/executar_guenoche.py guenoche/instancias/instancia3_palestras.xlsx guenoche/instancias/instancia3_visitantes.xlsx 5 3
+python guenoche/executar_guenoche.py guenoche/instancias/instancia4_palestras.xlsx guenoche/instancias/instancia4_visitantes.xlsx 5 4
+```
+
+As instâncias `instancia2` e `instancia3` podem ser regeneradas de forma
+determinística (semente fixa):
+
+```bash
+python guenoche/gerar_instancias.py
+```
+
+## Baseline com Gurobi
+
+`guenoche/gerar_lp.py` escreve os modelos LP das duas fases lexicográficas. Só
+é preciso `openpyxl` para gerar os arquivos; o `gurobi_cl` (com licença)
+resolve. O `gurobipy` não é necessário.
+
+Fase 1, diâmetro mínimo:
+
+```bash
+python guenoche/gerar_lp.py --fase 1 \
+  --palestras guenoche/instancias/instancia1_palestras.xlsx \
+  --visitantes guenoche/instancias/instancia1_visitantes.xlsx \
+  --p 5 --salas 4 --saida fase1.lp
+gurobi_cl ResultFile=fase1.sol MIPGap=0 fase1.lp
+# D* está na linha "# Objective value = ..." de fase1.sol
+```
+
+Fase 2, eficiência máxima com `D = D*` (o objetivo é o total de pedidos
+atendidos; divida por `npedidos * nvisitantes` para obter a eficiência):
+
+```bash
+python guenoche/gerar_lp.py --fase 2 --diametro 56 \
+  --palestras guenoche/instancias/instancia1_palestras.xlsx \
+  --visitantes guenoche/instancias/instancia1_visitantes.xlsx \
+  --p 5 --salas 4 --saida fase2.lp
+gurobi_cl ResultFile=fase2.sol MIPGap=0 fase2.lp
+```
+
+Para as demais instâncias, troque os arquivos e os parâmetros conforme a tabela
+acima. Para `instancia3` (`diametro0`), use `--salas 3` e `--diametro 0`.
+
+### Comparação de tempo (`instancia4`)
+
+```bash
+python guenoche/executar_guenoche.py guenoche/instancias/instancia4_palestras.xlsx guenoche/instancias/instancia4_visitantes.xlsx 5 4
+
+python guenoche/gerar_lp.py --fase 1 \
+  --palestras guenoche/instancias/instancia4_palestras.xlsx \
+  --visitantes guenoche/instancias/instancia4_visitantes.xlsx \
+  --p 5 --salas 4 --saida fase1_muitas.lp
+gurobi_cl ResultFile=fase1_muitas.sol MIPGap=0 fase1_muitas.lp
+
+python guenoche/gerar_lp.py --fase 2 --diametro 0 \
+  --palestras guenoche/instancias/instancia4_palestras.xlsx \
+  --visitantes guenoche/instancias/instancia4_visitantes.xlsx \
+  --p 5 --salas 4 --saida fase2_muitas.lp
+gurobi_cl ResultFile=fase2_muitas.sol MIPGap=0 fase2_muitas.lp
+```
 
 ## Uso como biblioteca
 
@@ -120,8 +175,8 @@ Tudo pronto a partir das planilhas:
 from guenoche.executar_guenoche import resolver
 
 resultado, palestras = resolver(
-    "guenoche/palestras.xlsx",
-    "guenoche/instance.xlsx",
+    "guenoche/instancias/instancia1_palestras.xlsx",
+    "guenoche/instancias/instancia1_visitantes.xlsx",
     p=5,
     salas=4,
 )
@@ -151,19 +206,7 @@ resultado.most_efficient
 viável (por capacidade ou conflitos hard), `guenoche` levanta
 `InfeasibleInstance`.
 
-## Algoritmo (resumo)
+## Referência
 
-1. **Teto `s`**: busca dicotômica pelo menor valor para o qual o grafo-teto
-   `G_s` (arestas com `d >= s`, mais as hard) admite coloração com até `p`
-   cores e capacidade `R`, usando o Dsatur com a modificação de Guénoche.
-2. **Enumeração**: arborescência em largura que gera todas as colorações de
-   `G_s` com até `p` cores, podando classes cheias.
-3. **Filtro de diâmetro**: elimina as partições que não têm diâmetro mínimo.
-4. **Desempate**: ordena as partições ótimas pela eficiência dos visitantes.
-
-## Estado atual
-
-Apenas o **Guénoche** está implementado. A formulação de programação inteira
-(PI) descrita em `modelo.md` é o **baseline exato** planejado para comparar com
-o Guénoche e será resolvida com **Gurobi** (`gurobipy`, que exige licença e por
-isso não está no `requirements.txt`).
+Para a definição formal, a prova de complexidade, o algoritmo, as formulações
+de PI e a comparação de resultados, consulte [`modelo.md`](modelo.md).
