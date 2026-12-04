@@ -18,14 +18,14 @@ Uso (a partir da raiz do repositório):
 
     # fase 1: diâmetro mínimo
     python guenoche/gerar_lp.py --fase 1 \\
-        --palestras guenoche/palestras.xlsx \\
-        --visitantes guenoche/instance.xlsx \\
+        --palestras guenoche/instancias/instancia1_palestras.xlsx \\
+        --visitantes guenoche/instancias/instancia1_visitantes.xlsx \\
         --p 5 --salas 4 --saida fase1.lp
 
     # fase 2: informe o D* lido da fase 1
     python guenoche/gerar_lp.py --fase 2 --diametro 56 \\
-        --palestras guenoche/palestras.xlsx \\
-        --visitantes guenoche/instance.xlsx \\
+        --palestras guenoche/instancias/instancia1_palestras.xlsx \\
+        --visitantes guenoche/instancias/instancia1_visitantes.xlsx \\
         --p 5 --salas 4 --saida fase2.lp
 
 O gerador só usa openpyxl; a licença do Gurobi é necessária apenas para o

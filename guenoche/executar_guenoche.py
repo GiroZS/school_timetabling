@@ -20,15 +20,14 @@ diâmetro mínimo, a mais eficiente (visitantes que conseguem ver o maior númer
 de palestras pedidas) vem primeiro.
 
 Uso:
-    python executar_guenoche.py palestras.xlsx instance.xlsx 5 4
+    python executar_guenoche.py palestras.xlsx visitantes.xlsx 5 4
 
 Colunas da planilha de palestras (linha 1 = cabeçalho):
     1: ID_palestra    2: Tópico    3: Autor    4: Keynote (1 = sim, 0 = não)
 Colunas da planilha de visitantes (linha 1 = cabeçalho):
     1: identificador do visitante (vazio = linha ignorada)
     2: prioridade
-    3: não usada
-    4: palestras pedidas, separadas por vírgula (ex.: "1,5,9,12")
+    3: palestras pedidas, separadas por vírgula (ex.: "1,5,9,12")
 """
 import sys
 
@@ -75,7 +74,9 @@ def ler_visitantes(caminho):
     for linha in ws.iter_rows(min_row=2, values_only=True):
         if linha[0] is None:
             continue
-        pedidos = {int(s) for s in str(linha[3]).split(",") if s.strip()}
+        texto = linha[2]
+        pedidos = ({int(s) for s in str(texto).split(",") if s.strip()}
+                   if texto is not None else set())
         if not pedidos:
             raise ValueError(f"{caminho}: visitante {linha[0]} não pediu nenhuma palestra")
         visitantes.append((int(linha[1]), pedidos))
